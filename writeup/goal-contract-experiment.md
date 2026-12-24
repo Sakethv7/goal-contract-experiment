@@ -14,7 +14,7 @@ The last three tests (S9, S10 and S11) give the evidence. In each, an owner give
 
 So the tree did not help. With no reminder it did worse than plain text. S11 does not say why. The tree bundles a layout, a step list marked verified, and a file name, and I did not separate them.
 
-This replaces two earlier claims. "A plain notes file is enough" holds only when the file already holds the facts. "The agent does not write its memory" holds only when nothing asks it to. The path from the first question to this answer is in `docs/evolution.md`. The picture in [project-tree.html](project-tree.html) stops at S9.
+This replaces two earlier claims. "A plain notes file is enough" holds only when the file already holds the facts. "The agent does not write its memory" holds only when nothing asks it to. The path from the first question to this answer is in `docs/evolution.md`. The picture in [project-tree.html](project-tree.html) shows every test up to S11.
 
 The earlier tests, in short:
 
