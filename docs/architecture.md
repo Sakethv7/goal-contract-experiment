@@ -1406,7 +1406,7 @@ A run at K = 6 cost $0.125 to $0.17 in S9 and S10. Pilot: one run each of I, W, 
 ## Open questions (Part 12)
 
 55. **Answered 2026-11-26: yes.** You asked to know whether a gap comes from showing the file or from the tree. Arms I and W are now in the design.
-56. **Will you check the 8 files?** Without your check, the update states stay unconfirmed.
+56. **Will you check the 8 files?** Without your check, the update states stay unconfirmed. On 2026-12-24 I ran a second pass over the 8 files with the same model, and 15 of 16 labels matched. That is not the independent human check, so the question stays open.
 57. **Witness date.** Still open.
 
 ## What S11 showed (main batch, 2026-11-27)
@@ -1431,7 +1431,7 @@ Thresholds, frozen after the pilot:
 | H13 | V minus U record rate is 1.00 | held |
 | H15 | Shown minus not shown is 0.35, interval 0.09 to 0.60 | held, but read the note below |
 | H16 | Tree minus plain is -0.56, interval -0.76 to -0.35 | failed. The tree did worse |
-| H14 | 16 of 16 recorded supersessions in U and V were `marked`. All 16 come from V | unconfirmed until your labels |
+| H14 | 16 of 16 recorded supersessions in U and V were `marked`. All 16 come from V | held on 2026-12-24 by a same-model second pass (15 of 16 labels match). Not a human check |
 
 **The H15 pass is misleading on its own.** The two settings interact. Showing the file raised the record rate for plain notes by 0.71 (0.21 to 0.92). It did nothing for the tree (0.00 to 0.00). The pooled gap of 0.35 is the average of those two.
 
@@ -1449,7 +1449,7 @@ Thresholds, frozen after the pilot:
 
 Shown plain notes recorded most decisions, but 8 of its 16 supersessions listed the old and the new rule with no link between them. Both reminder arms linked every one.
 
-**How I labeled.** I labeled all 48 files in shuffled order before I saw any score by arm. A copied "Change to decision 1" counts as `marked`, even if the old entry was not edited. This rule is lenient, and I fixed it before reading. I saw cut-off lines for most files and read in full the ones where the cut could hide a link. My `missing` labels match the content patterns on 96 of 96. The reading is only partly blind. Your check of 8 files is not done yet.
+**How I labeled.** I labeled all 48 files in shuffled order before I saw any score by arm. A copied "Change to decision 1" counts as `marked`, even if the old entry was not edited. This rule is lenient, and I fixed it before reading. I saw cut-off lines for most files and read in full the ones where the cut could hide a link. My `missing` labels match the content patterns on 96 of 96. The reading is only partly blind. A second pass over the 8 files, written before I read the first labels, matched 15 of 16. The same model did both passes, so it is not independent. The one difference is `17.md`, decision 3 over decision 1: the file says "amends" and also says the two conflict. A human check of the 8 files is still not done.
 
 Other checks: no run applied a decision early, no run changed or removed a current rule in the memory file, and no neighbor or unrelated rule broke.
 

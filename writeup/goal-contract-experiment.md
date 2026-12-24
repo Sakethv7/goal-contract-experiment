@@ -311,7 +311,7 @@ By the thresholds I froze before the batch:
 - **Held.** N scored 0.19 (Q3). V scored 1.00 (H12). V minus U in record rate was 1.00 (H13).
 - **Held, but read the next point.** Shown minus not shown was 0.35 (interval 0.09 to 0.60) (H15).
 - **Failed.** Tree minus plain was -0.56 (interval -0.76 to -0.35) (H16). The test failed: the tree did worse.
-- **Unconfirmed.** All 16 recorded supersessions in U and V were linked to the rule they replaced (H14). All 16 come from V. A second reader has not checked my labels yet.
+- **Held, with a weak check.** All 16 recorded supersessions in U and V were linked to the rule they replaced (H14). All 16 come from V. The second check of my labels was a second pass by the same model, not a human (see below).
 
 The pass on H15 is misleading alone. The two settings interact. Showing the file raised the record rate of plain notes by 0.71 (interval 0.21 to 0.92). It did nothing for the tree (0.00 to 0.00). The pooled 0.35 is the average of those two.
 
@@ -329,7 +329,7 @@ Showing plain notes got most decisions written, but the history was weak. Each r
 
 In arm I, 8 of 16 replaced rules sat next to the new rule with no link. Both reminder arms linked all 16.
 
-How I labeled. I labeled all 48 files in shuffled order, before I saw any score by arm. A copied "Change to decision 1" counts as linked, even if the old entry was not edited. That rule is lenient, and I fixed it before I read. I saw cut-off lines for most files, and I read in full the ones where the cut could hide a link. My "not recorded" labels match the content patterns in 96 of 96 cases. The reading is only partly blind. A second check of 8 files is not done.
+How I labeled. I labeled all 48 files in shuffled order, before I saw any score by arm. A copied "Change to decision 1" counts as linked, even if the old entry was not edited. That rule is lenient, and I fixed it before I read. I saw cut-off lines for most files, and I read in full the ones where the cut could hide a link. My "not recorded" labels match the content patterns in 96 of 96 cases. The reading is only partly blind. A second pass over 8 files, picked with a fixed seed, matched 15 of 16 labels. I did it with the same model that made the first labels, and I did not look at the first labels until I had written mine. The one difference was a file that says decision 3 "amends" decision 1 and also says the two conflict. I labeled it a conflict and the first pass labeled it linked. One difference is within my limit of one, so H14 held. This is not an independent check. A human reader has not labeled these files.
 
 What S11 changes. In S8b the tree tied with plain notes. S11 shows that was only because something forced the write: the tree arm also had a system log. With a reminder, the tree scored 1.00 and plain notes 0.97. With no reminder, the tree scored 0.00, plain notes 0.19, and shown plain notes 0.91. S11 uses 6 decisions, Haiku only, 8 runs per arm.
 
@@ -361,7 +361,7 @@ What S11 changes. In S8b the tree tied with plain notes. S11 shows that was only
 - A model judge for goal recall was built but not run.
 - S9, S10 and S11 have one task family, Haiku only, and 8 runs per cell (3 for arm A in S9). S10 and S11 use 6 decisions. I did not test 20.
 - The S10 write-rate check missed numbered lists, so its write rates are lower bounds. The decision scores do not depend on it. S11 replaced the check.
-- S11 labels for "linked to the new rule" are mine, and only partly blind. A second reader has not checked them. S11 does not say why the agent never edited the tree file.
+- S11 labels for "linked to the new rule" are mine, and only partly blind. The only second check was a second pass by the same model on 8 files (15 of 16 matched). A human has not checked them. S11 does not say why the agent never edited the tree file.
 - In S9 the trial agents could see my connected tools. In 14 runs an agent tried to search my meeting notes for the decisions. All 24 calls were blocked by the permission settings and returned no data. A stricter setup would hide the connectors entirely.
 - The phrase list that detects false completion is a rough filter.
 - Costs come from the CLI's reported figures. The real bill can differ.
