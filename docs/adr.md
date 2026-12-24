@@ -1396,3 +1396,89 @@ Caption: Grey exists in Part 10 before this ADR. Blue is new. Red marks the thre
 **Consequences.** One resumed turn per run, under $1 for the batch. Four neighbor tests, one quiz file and new `run.json` fields (Contracts 33, 35 and 37).
 
 **What we gave up.** The options show the right answer, so an agent that forgot can recognize it. Knows-but-violates can read too high. Free text would avoid that, but it needs a judge, and ADR-32 dropped the judge. The quiz comes after the release session, so the agent may have just read its memory file. That measures "can it find the rule", not "does it hold the rule in mind". The design still cannot show the mechanism inside the model.
+
+
+# Part 11: Reminder test (S10)
+
+## ADR-35: Test a reminder and a write gate before trusting the S9 headline
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[S9: agent notes 0.19 to 0.25, system log 1.0] --> B{Was the notes arm ever asked to write?}
+    B -- no --> C[S10: three arms at K = 6, all on the same day]
+    C --> D[N: no change. R: a reminder line. G: a stop-hook write gate]
+    D --> E{Does N stay at 0.5 or below?}
+    E -- no --> F[Report that S9 N was unstable. Stop the comparison]
+    E -- yes --> G{Does R or G beat N by 0.4 or more?}
+    G -- yes --> H[New headline: the agent writes memory when prompted]
+    G -- no --> I[S9 headline stands: do not rely on the agent to write]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A old
+    class B,C,D,E,G,H,I new
+    class F fail
+```
+
+Caption: Grey is the S9 result. Blue is new. Red is the stop path, where the control itself fails. Level 3 explainer: skipped. The trial flow is the S9 flow with one prompt line or one hook changed. The Part 11 chart in `architecture.md` shows the gate's failure path to its end, so a level 3 chart would add no step.
+
+**Context.** S9's main claim is that agents do not write their own memory. The notes arm got no reminder in any prompt, so S9 cannot tell "cannot" from "was not asked". The claim is now on a public page, so it needs this check.
+
+**Options.**
+1. Leave the S9 claim as it is and add a limit note. No cost, but the main claim stays untested.
+2. Add only a reminder arm.
+3. Add a reminder arm, a write-gate arm and a same-day control (this ADR).
+4. Ask a separate model call to write the notes after each session. That is a different design (system-written memory), which the scale test covers.
+
+**Choice.** Option 3. The reminder tests whether asking is enough. The gate tests whether enforcing is enough. The control removes the 5-day gap to the S9 runs. All three reuse the S9 harness.
+
+**Consequences.** S10 adds one hook script, two arms and a report mode for its thresholds. A scenario tag keeps S10 runs apart from S9 runs. About $3.50 for pilot and main batch.
+
+**What we gave up.** K = 6 only, so a positive result says nothing about long histories. The gate checks the decision number, not the content, so it can pass a wrong record. A rerun of arm N costs about $1 that the S9 data could have saved, at the price of a time confound.
+
+
+# Part 12: GOAL.md update test (S11)
+
+## ADR-36: Test GOAL.md as the agent's only memory, and separate showing the file from its layout
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Open item: does the agent keep GOAL.md up to date?] --> B{Did any earlier test make the agent the only writer of GOAL.md?}
+    B -- no --> C[Run a 2 by 2 design plus two reminder arms on one day]
+    C --> D[Cross plain or tree with shown or not. No skill, no stop checker, no system log]
+    D --> E{Do the content patterns match my reading on saved S10 notes?}
+    E -- no --> F[Fix the patterns. No paid run]
+    E -- yes --> G[Pilot, freeze thresholds, main batch]
+    G --> H[Script gives record rate. Reading gives update state]
+    H --> I{Does your check of 8 files agree?}
+    I -- no --> J[Report update states as unconfirmed]
+    I -- yes --> K[Report H12 to H16]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A old
+    class B,C,D,E,G,H,I,K new
+    class F,J fail
+```
+
+Caption: grey is the open item, and blue is the new flow. Red is a measure that failed its own check. Level 3 explainer: skipped. The trial flow is the S9 flow with a different memory file. The charts in Part 12 show each new step and each failure path.
+
+**Context.** `evolution.md` lists O1: no test shows that the agent keeps `GOAL.md` up to date by itself. S10 showed that a reminder works for `NOTES.md`. Earlier `GOAL.md` arms had a file that the harness wrote, a system log, or both.
+
+**Options.**
+1. Reuse arm T from S9 and remove the system log. It keeps the skill folder and the stop checker.
+2. Give the agent `GOAL.md` with the session-start hook only, with and without a reminder (this ADR).
+3. Option 2 plus a write gate arm.
+4. Option 2 plus a 2 by 2 design: plain or tree, shown at start or not.
+
+**Choice.** Option 4. The first draft chose option 2. You asked for the cause of any gap, so the design now crosses the two settings. The question is whether the agent updates the file. `SKILL.md` tells the agent not to change the goal without the human, so option 1 could block the behavior under test. The stop checker can also block or redirect a session. The gate in option 3 already worked about as well as the reminder in S10. The full skill is out of scope until the file alone shows value.
+
+**Consequences.** Four new arms, one neutral print hook, a content pattern per decision, a hand-reading step with a user check, and a report mode. The patterns also fix the S10 write-rate flaw (open question 53). I can rescore the saved S10 files with them, and I report that as a new measure, not as a change to the S10 result.
+
+**What we gave up.** About $2.30 more than the first draft, and 16 more files to read. A good result says that a memory file works, not that the skill works. The tree setting still bundles layout, step list and file name. The hand reading adds my time and yours, and it is only partly blind.

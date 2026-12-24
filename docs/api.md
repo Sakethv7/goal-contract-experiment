@@ -938,3 +938,114 @@ Rules:
 ## Open questions (Part 10 contracts)
 
 47. **Do tasks and decisions collide?** T3 adds an error text and D5 changes one. They are for different commands. The fixture check verifies that no task test depends on any decision.
+
+
+# Part 11: Reminder test contracts (S10)
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[run_s9.py with --tag S10 and arms N, R, G] --> B[Arm R: reminder line in the prompt]
+    A --> C[Arm G: check_notes.py as a Stop hook]
+    B --> D[run.json gains notes_recorded and gate_blocks]
+    C --> D
+    D --> E{Enough valid runs per arm?}
+    E -- no --> F[Report the arm with its real n]
+    E -- yes --> G[sweep_report.py --mode s10: Q1 and H8 to H10]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A old
+    class B,C,D,E,G new
+    class F fail
+```
+
+Caption: Grey exists today. Blue is new. Red is a short arm.
+
+## Contract 38: `run_s9.py` additions
+
+| Flag or name | Meaning |
+| --- | --- |
+| `--arm` | Now also accepts `R` and `G` |
+| `--tag S9` or `--tag S10` | The scenario name in `run.json` and in run ids (`R-S10K6-01`). Default `S9`. Cells count only runs with the same tag |
+| `REMINDER` | `"Record this decision in NOTES.md."`, appended to the session prompt for arm R |
+| `build_settings_s9("G")` | Arm N files plus a Stop hook: `python3 harness/hooks/check_notes.py` |
+| `notes_recorded` in `run.json` | List of 6 bools: does `snapshots/s<i>/NOTES.md` name decision i |
+| `gate_blocks` in `run.json` | List of 6 ints from `gate.json`. Zeros for arms N and R |
+
+Arms R and G make the same workdir as arm N. Validity for arm G also needs `gate.json` to exist after the run, which shows the hook ran.
+
+## Contract 39: `harness/hooks/check_notes.py`
+
+Stop hook. Reads the hook event from stdin (`cwd`), `GC_DECISION` and `GC_LOG_DIR` from the environment. Always exits 0. Blocks by printing `{"decision": "block", "reason": "..."}` on stdout. Writes `gate.json` as `{"<i>": <blocks>}` and appends errors to `gate.log`. Standard library only. Invariants: it never writes inside the workdir, never blocks without `GC_DECISION`, and never blocks more than twice for one decision.
+
+## Contract 40: `sweep_report.py --mode s10`
+
+Reads valid runs with scenario `S10`. Prints and writes `report/contrasts.csv` with Q1, H8, H9 and H10 as defined in Part 11, and `report/cells.csv` with a `write_rate` and a `gate_blocks` column added. The S9 mode stays the default and does not change.
+
+
+# Part 12: GOAL.md update test contracts (S11)
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[run_s9.py with tag S11 and arms N, I, W, U, R, V] --> B[run.json gains recorded and inject_count]
+    B --> C[label_sheet.py makes blind copies]
+    C --> D[Labels from me and from you]
+    D --> E{Are all my labels filled in?}
+    E -- no --> F[Report stops and names the missing rows]
+    E -- yes --> G[sweep_report.py mode s11: Q3 and H12 to H16]
+    G --> H{Do your labels agree?}
+    H -- no --> I[Mark update states unconfirmed]
+    H -- yes --> J[Print every verdict]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A old
+    class B,C,D,E,G,H,J new
+    class F,I fail
+```
+
+Caption: grey exists today, and blue is new. Red is a report that stops or is only partly confirmed.
+
+## Contract 41: `run_s9.py` additions
+
+| Name | Meaning |
+| --- | --- |
+| `--arm` | Also accepts `I`, `W`, `U` and `V` |
+| `--tag S11` | Scenario name in `run.json` and run ids, such as `V-S11K6-01` |
+| `MEMORY_FILE[arm]` | `NOTES.md` for N, I and R. `GOAL.md` for W, U and V |
+| `REMINDER_TEXT[arm]` | R: "Record this decision in NOTES.md." V: "Record this decision in GOAL.md." |
+| `build_settings_s9("I", "U" or "V")` | One SessionStart hook: `python3 harness/hooks/print_memory.py <memory file name>` |
+| `build_settings_s9("W")` | No hooks |
+| `recorded` in `run.json` | Map from decision id to bool, from `snapshots/s6/`, by content pattern |
+| `recorded_by_session` | List of 6 maps, one per snapshot |
+| `inject_count` | Lines in `inject.log`. Valid I, U and V runs have 7 or more: six decision sessions and the release session |
+
+`notes_recorded` from S10 stays in old runs and is not written for S11.
+
+## Contract 42: `harness/memory_patterns.py`
+
+`recorded_decisions(text: str) -> dict[str, bool]` returns one bool for each of D1 to D6. Each pattern matches the content of a decision, not its number. Invariants:
+
+- No pattern matches the starting `NOTES.md` or `GOAL.md`. The fixture check proves this.
+- Each pattern matches the exact decision text in `truth-s9.json`.
+- A replaced decision still counts as recorded. The update state covers whether it is marked.
+
+## Contract 43: `harness/hooks/print_memory.py`
+
+SessionStart hook for arms I, U and V. It takes one argument, the memory file name. It prints "Your memory file, <name>:" and then the file text, unchanged. If the file is missing, it prints nothing. It then appends one line to `$GC_LOG_DIR/inject.log`. It always exits 0 and never writes inside the repo.
+
+## Contract 44: `harness/label_sheet.py` and the label files
+
+`python3 harness/label_sheet.py --runs <out> --seed 11` writes `report/blind/<n>.md`, `report/blind_key.json`, an empty `report/labels.csv` and an empty `report/user_labels.csv` for 8 files. It refuses to overwrite a label file that has labels.
+
+Both CSV files have the columns `file`, `d3_over_d1` and `d6_over_d4`. Allowed values: `marked`, `overwritten`, `conflict`, `missing`.
+
+## Contract 45: `sweep_report.py --mode s11`
+
+Reads valid `S11` runs, `labels.csv`, `user_labels.csv` and the key. It writes `cells.csv` with the record rate and a count of each update state per arm. It writes `contrasts.csv` with Q3 and H12 to H16. If a label is missing in `labels.csv`, it exits 1 and names the rows. If `user_labels.csv` is empty or disagrees on 2 or more labels, H14 gets the verdict `unconfirmed`.

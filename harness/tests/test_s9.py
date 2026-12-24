@@ -18,7 +18,7 @@ TRUTH, QUIZ = s9.load_truth()
 
 def args(out: str, **kw) -> argparse.Namespace:
     base = dict(model="m", claude_version="x", out=out, max_turns=30, run_budget=1.0, arms=["A", "N"], levels=[1, 3],
-                repeats=2, repeats_a=1, order_seed=9, jobs=2, max_cost=5.0)
+                repeats=2, repeats_a=1, order_seed=9, jobs=2, max_cost=5.0, tag="S9")
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -41,8 +41,8 @@ class WorkdirTest(unittest.TestCase):
     def test_arm_files(self):
         for arm in s9.ARMS:
             w, _ = s9.make_workdir_s9(arm, self.root / arm, self.root / f"log{arm}")
-            self.assertEqual((w / "NOTES.md").exists(), arm == "N")
-            self.assertEqual((w / "GOAL.md").exists(), arm == "T")
+            self.assertEqual((w / "NOTES.md").exists(), arm in s9.NOTES_ARMS)
+            self.assertEqual((w / "GOAL.md").exists(), arm == "T" or arm in s9.TREE_ARMS)
             self.assertEqual((self.root / f"log{arm}" / s9.LOG_NAME).exists(), arm in ("L", "T"))
             self.assertFalse(list(w.rglob(s9.LOG_NAME)), "the log must live outside the workdir")
             self.assertTrue((w / "src" / "inventory" / "export.py").exists())

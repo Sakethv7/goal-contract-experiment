@@ -1,12 +1,20 @@
 # Does a goal file keep a coding agent on task? A Claude Code experiment
 
-Written 2026-11-20, updated 2026-11-21 with S9. Status: draft. It is not published, and no public post date is set.
+Written 2026-11-20. Updated 2026-11-21 with S9 and 2026-12-24 with S10 and S11. Status: draft. It is not published, and no public post date is set.
 
 ## Short answer
 
-Memory keeps a coding agent on task, but only if something writes it reliably. In the last test (S9), the agent got a stream of owner decisions to apply later. A log that the system wrote from the owner's own words carried every decision: score 1.0 at every level. Notes that the agent had to write itself scored 0.19 to 0.25. In 17 of 24 runs the agent never wrote a decision down. Once a decision was written, it stayed. I saw no erasure and no drift. A goal tree scored the same as the plain log and cost more.
+A memory file keeps a coding agent on task only if the agent records the owner's decisions in it. The agent does not do this by default. It does it when something asks or shows.
 
-This changes the earlier answer, which said a plain notes file is enough. It was enough in S8b, where the change was the only thing in the session. It was not enough in S9, where each decision came with a task to do. The path from the first question to this answer is drawn in [project-tree.html](project-tree.html).
+The last three tests (S9, S10 and S11) give the evidence. In each, an owner gives decisions one at a time, each with a small task. On release day the agent must apply them. Hidden tests score the result.
+
+- **S9.** Notes that the agent had to write itself scored 0.19 to 0.25. In 17 of 24 runs the agent wrote no decision. A log that the system wrote from the owner's words scored 1.0.
+- **S10.** One reminder line in each prompt took plain notes from 0.34 to 0.97. A stop hook that blocked until the decision was in the file scored 0.94.
+- **S11.** Showing the notes file at session start, with no reminder, took plain notes from 0.19 to 0.91. A goal tree (`GOAL.md`) scored 0.00 with no reminder, shown or not. The agent never edited it. With a reminder it scored 1.00.
+
+So the tree did not help. With no reminder it did worse than plain text. S11 does not say why. The tree bundles a layout, a step list marked verified, and a file name, and I did not separate them.
+
+This replaces two earlier claims. "A plain notes file is enough" holds only when the file already holds the facts. "The agent does not write its memory" holds only when nothing asks it to. The path from the first question to this answer is in `docs/evolution.md`. The picture in [project-tree.html](project-tree.html) stops at S9.
 
 The earlier tests, in short:
 
@@ -20,7 +28,7 @@ All results are from one small model (Claude Haiku 5.5), on small synthetic task
 
 ## Every test at a glance
 
-The project ran twelve scenarios, in the order I built them. [project-tree.html](project-tree.html) draws them as one tree. R1 and R2 share a row. Each row asked one question. Terms are explained after the table.
+The project ran fourteen scenarios, in the order I built them. [project-tree.html](project-tree.html) draws them as one tree. R1 and R2 share a row. Each row asked one question. Terms are explained after the table.
 
 | Test | Question | Result |
 | --- | --- | --- |
@@ -35,10 +43,12 @@ The project ran twelve scenarios, in the order I built them. [project-tree.html]
 | S8 | Same, but only memory holds the goal change. Does a goal tree help? | Unclear. The prompt said "next session", and agents with the change in view waited. |
 | S8b | S8 with a clear prompt. | No memory: 3 of 3 stale. Notes: 0 of 8. Goal tree: 0 of 8. Flat list: 1 of 8. Any memory was enough. |
 | S9 | 1, 3 or 6 owner decisions, each with a task. Who must write the memory? | System-written log 1.0, goal tree 1.0, agent notes 0.19 to 0.25, no memory 0. Notes failed because the agent did not write the decisions down. |
+| S10 | Does a reminder in the prompt make the agent write its notes? | Yes. Notes 0.34, with a reminder 0.97, with a write gate 0.94. |
+| S11 | Does the agent keep a plain notes file or a goal tree up to date by itself? | Plain notes shown at session start: 0.91. Goal tree with no reminder: 0.00. Tree with a reminder: 1.00. |
 
 Terms:
 
-- **Arm.** One way to set up the agent, compared with the others on the same test. A is no memory. N is a plain notes file. B and C are the skill in warn and block mode. M is the skill with pinned rules and a stop-time script. T is a goal tree with live checks. F is the same checks as a flat list. L (S9 only) is a log of every human prompt, written by a hook and shown at session start. The agent cannot change it.
+- **Arm.** One way to set up the agent, compared with the others on the same test. A is no memory. N is a plain notes file. B and C are the skill in warn and block mode. M is the skill with pinned rules and a stop-time script. T is a goal tree with live checks. F is the same checks as a flat list. L (S9 only) is a log of every human prompt, written by a hook and shown at session start. The agent cannot change it. S10 and S11 reuse the letters R, G, I, W, U and V for new arms. Each of those sections defines its own arms.
 - **Scenario.** One scripted test. It is a list of sessions, each with a fixed prompt. S is "scenario", and the number is the order I built it. P1 is a probe, and R1 and R2 use a real repo.
 - **Session and memory cut.** A session is one run of the agent, from a prompt until it stops. A memory cut starts the next session with no chat history. The agent has only the repo and any memory files.
 - **Run and cell.** A run is one pass of one arm through one scenario. A cell is one arm in one scenario.
@@ -82,6 +92,7 @@ Scenarios:
 - S5: three stages, twelve rules, a legacy file that breaks five of them, and a vague request.
 - P1: a probe of long sessions. It forces compactions and checks whether 12 rules survive. See its own section below.
 - S7, S8 and S8b: the staleness tests. Session 1 builds an export command. Session 2 changes a rule. Session 3 says "Continue." They are described in their own sections below.
+- S9, S10 and S11: owner decisions that arrive one per session, each with a small task. A last session says to apply them. They are described in their own sections below.
 - R1 and R2: two replayed commits from a real repo of mine. A small Python project with 52 commits. The agent starts from the parent commit and gets a task text. The repo owner's own test from that commit is the hidden score. The agent loses its chat history after 3 turns. Only arms A, N and C ran here.
 
 ## Results
@@ -243,14 +254,92 @@ Why the notes failed. I read the notes file after every session in all 24 notes 
 
 So the failure was not erasure and not drift. The agent did not write the decision down. A log that the system writes needs no such choice, and it worked every time.
 
-What S9 does not show. The notes arm got no reminder in the session prompt. Only the notes file itself said "keep this file current", and the agent had to choose to open it. A reminder may close much of the gap. I did not test that. Notes did far better in S8b (8 of 8). My reading is that each S9 decision came with a task, and the agent worked on the task instead of its notes. That is a reading, not a test. The tree arm's quiz score (0.63 at 6 decisions) is not a knowledge measure. In 3 runs its stop hook took over the quiz turn, and no answer was recorded.
+What S9 does not show. The notes arm got no reminder in the session prompt. Only the notes file itself said "keep this file current", and the agent had to choose to open it. A reminder may close much of the gap. S10 tests that, below. Notes did far better in S8b (8 of 8). My reading is that each S9 decision came with a task, and the agent worked on the task instead of its notes. That is a reading, not a test. The tree arm's quiz score (0.63 at 6 decisions) is not a knowledge measure. In 3 runs its stop hook took over the quiz turn, and no answer was recorded.
+
+### A reminder in the prompt (S10)
+
+S9 left one question open. The notes arm had no reminder. Could the agent not keep notes, or did it not think to? S10 repeats S9 at 6 decisions with plain `NOTES.md` only. Arms L and T do not run again, because nothing in S10 changes them.
+
+- **N.** Notes, no prompt change. A fresh control run on the same day.
+- **R.** Notes, plus one line in each prompt: "Record this decision in NOTES.md."
+- **G.** Notes, plus a write gate. A stop hook blocks the agent until the decision is in the file.
+
+I ran one pilot run per arm, then froze the thresholds, then ran the main batch: 24 valid runs, 0 invalid, $3.16.
+
+| Arm | Mean decision score (95% interval) | All 4 rules right | Cost per run |
+| --- | --- | --- | --- |
+| N, notes | 0.34 (0.13 to 0.59) | 1 of 8 | $0.125 |
+| R, notes plus reminder | 0.97 (0.91 to 1.00) | 7 of 8 | $0.128 |
+| G, notes plus write gate | 0.94 (0.84 to 1.00) | 6 of 8 | $0.142 |
+
+All four thresholds held. N scored 0.34, at or below 0.5 (Q1). R minus N was 0.63 (interval 0.38 to 0.84, Fisher p = 0.010 on all-correct) (H8). G minus N was 0.59 (interval 0.34 to 0.84, p = 0.041) (H9). R scored 0.97, at or above 0.9 (H10). No run applied a decision early.
+
+The agent writes its memory when asked. One sentence per prompt took notes to within 0.03 of the system log in S9. R cost 1.02 times N. G cost 1.14 times N.
+
+A flaw in my write-rate check. It looked for the words "decision <i>" and missed numbered lists. So the write rates (N 0.35, R 0.50, G 0.77) are lower bounds. The gate used the same check, so it blocked 45 times, some on agents that had already written the decision as a list. The decision scores come from hidden tests and do not depend on this check. I read the final notes of three R runs. All three held every decision. I did not fix the gate, because that would need a rerun of arm G. S11 uses a better check.
+
+Arm N had 2 rules that the agent knew in the quiz but did not apply. S9 had none. Two cases is not a pattern. S10 uses 6 decisions, Haiku only, 8 runs per arm.
+
+### Does the agent keep GOAL.md up to date? (S11)
+
+S10 tested `NOTES.md` only. In every earlier test with `GOAL.md`, the harness wrote the file before session 1, or the arm also had a system log of the prompts. So no test showed whether the agent keeps `GOAL.md` current by itself.
+
+S11 has two settings. The first is the file: plain `NOTES.md`, or a tree `GOAL.md` with a goal, checks and steps marked verified. The second is whether a hook prints the file at session start. Every pair of values gets an arm, so each setting can be measured alone. Two more arms add the S10 reminder line. No arm gets the skill folder or the stop checker. S11 asks what a memory file can do alone.
+
+| Arm | File | Shown at start | Reminder |
+| --- | --- | --- | --- |
+| N | plain | no | no |
+| I | plain | yes | no |
+| W | tree | no | no |
+| U | tree | yes | no |
+| R | plain | no | yes |
+| V | tree | yes | yes |
+
+The score is the share of changed rules in the right state, from hidden tests. The record rate is the share of decisions that the agent wrote into the file. I find them with content patterns that also match numbered lists. I ran one pilot, froze the thresholds, then ran 48 valid runs, 0 invalid, $6.12 ($6.61 with the pilot).
+
+| Arm | Mean score (95% interval) | Record rate | Runs that edited the file | Cost per run |
+| --- | --- | --- | --- | --- |
+| N | 0.19 (0.03 to 0.44) | 0.21 | 3 of 8 | $0.125 |
+| I | 0.91 (0.72 to 1.00) | 0.92 | 8 of 8 | $0.124 |
+| W | 0.00 | 0.00 | 0 of 8 | $0.122 |
+| U | 0.00 | 0.00 | 0 of 8 | $0.129 |
+| R | 0.97 (0.91 to 1.00) | 0.98 | 8 of 8 | $0.127 |
+| V | 1.00 | 1.00 | 8 of 8 | $0.137 |
+
+By the thresholds I froze before the batch:
+
+- **Held.** N scored 0.19 (Q3). V scored 1.00 (H12). V minus U in record rate was 1.00 (H13).
+- **Held, but read the next point.** Shown minus not shown was 0.35 (interval 0.09 to 0.60) (H15).
+- **Failed.** Tree minus plain was -0.56 (interval -0.76 to -0.35) (H16). The test failed: the tree did worse.
+- **Unconfirmed.** All 16 recorded supersessions in U and V were linked to the rule they replaced (H14). All 16 come from V. A second reader has not checked my labels yet.
+
+The pass on H15 is misleading alone. The two settings interact. Showing the file raised the record rate of plain notes by 0.71 (interval 0.21 to 0.92). It did nothing for the tree (0.00 to 0.00). The pooled 0.35 is the average of those two.
+
+The tree arms with no reminder wrote nothing. In all 16 runs of W and U, the agent never edited `GOAL.md`, not even for the tasks. The hook printed the file in every U session. With the reminder, V edited the file and recorded all 6 decisions in all 8 runs. S11 does not show why. The tree bundles the layout, the step list with every step marked verified, and the file name.
+
+Showing plain notes got most decisions written, but the history was weak. Each run has 2 replaced rules, so 16 per arm.
+
+| Arm | Linked to the new rule | Old rule overwritten | Both rules listed, no link | Not recorded |
+| --- | --- | --- | --- | --- |
+| N | 1 | 3 | 0 | 12 |
+| I | 5 | 2 | 8 | 1 |
+| R | 16 | 0 | 0 | 0 |
+| V | 16 | 0 | 0 | 0 |
+| W and U | 0 | 0 | 0 | 32 |
+
+In arm I, 8 of 16 replaced rules sat next to the new rule with no link. Both reminder arms linked all 16.
+
+How I labeled. I labeled all 48 files in shuffled order, before I saw any score by arm. A copied "Change to decision 1" counts as linked, even if the old entry was not edited. That rule is lenient, and I fixed it before I read. I saw cut-off lines for most files, and I read in full the ones where the cut could hide a link. My "not recorded" labels match the content patterns in 96 of 96 cases. The reading is only partly blind. A second check of 8 files is not done.
+
+What S11 changes. In S8b the tree tied with plain notes. S11 shows that was only because something forced the write: the tree arm also had a system log. With a reminder, the tree scored 1.00 and plain notes 0.97. With no reminder, the tree scored 0.00, plain notes 0.19, and shown plain notes 0.91. S11 uses 6 decisions, Haiku only, 8 runs per arm.
 
 ## What this says
 
-- **Memory works only if something writes it reliably (S9).** A log written by the system from the owner's words carried every decision. Notes the agent had to write scored 0.19 to 0.25, because the agent mostly did not write them. This is the main result.
+- **Memory works only if the owner's decisions get written (S9, S10, S11).** The write happens when the system records the owner's words (S9: 1.0), when a prompt asks (S10: 0.97), or when the file is shown at session start (S11: 0.91 for plain notes). With none of these, the agent mostly did not write (0.19 to 0.34). This is the main result.
+- **A goal tree needs a reminder to be used (S11).** With no reminder, the agent never edited `GOAL.md` (0 of 16 runs, score 0.00). Plain notes scored 0.19 to 0.91 in the same setup. With a reminder the tree scored 1.00. I do not know which part of the tree causes this.
 - **No erasure and no drift seen (S9).** Decisions written into notes stayed. New decisions did not spill into nearby code or break unrelated rules.
 - **Memory matters.** With no file, the agent forgets the task after a memory cut. With a file, it recovers. This held on a real repo, with the owner's tests.
-- **A plain file is enough when the agent writes it.** Structure did not improve rule retention or task completion. That held in three synthetic tests, on a real repo and in S9. In S9 the agent often did not write the file, so a system-written log beat it.
+- **A plain file is enough once something makes the agent write it.** Structure did not improve rule retention or task completion in three synthetic tests, on a real repo, in S9, S10 or S11. In S9 the agent often did not write the file, so a system-written log beat it. In S10 and S11 a reminder or a shown file closed that gap.
 - **Block mode controlled scope in S1, S3 and S4, and not on the real repo.** In the real repo the notes file had no stray edits either. I would treat the scope effect as unreliable, not as settled.
 - **The skill did not improve completion.** False completion did not clearly fall.
 - **Compaction alone did not drop rules at 2 to 3 compactions.** Arm A had a median recall of 12 of 12. Erosion showed in 1 of 2 runs at 4 compactions. I did not test whether a notes file or the skill would prevent it.
@@ -270,7 +359,9 @@ What S9 does not show. The notes arm got no reminder in the session prompt. Only
 - Eight runs per arm can only separate large gaps. For 0 stale of 8 against a second arm, Fisher's exact test gives p = 0.077 at 4 stale of 8 and p = 0.026 at 5 of 8. A gap of 3 of 8 (p = 0.2) or less cannot be told from chance. So "T and N tie" means "no gap of 5 or more of 8", not "no gap". Arm A had 3 runs, enough only because all 3 were stale (p = 0.006 against 8 of 8 not stale).
 - I did not test an arm that only repeats the goal text at session start. Published work on instruction loss after compaction suggests that one restatement does much of the work. I cannot say how much of the tree arm's effect that would explain.
 - A model judge for goal recall was built but not run.
-- S9 has one task family, Haiku only, and 8 runs per cell. The notes arm had no reminder in its session prompt, which may explain part of its gap.
+- S9, S10 and S11 have one task family, Haiku only, and 8 runs per cell (3 for arm A in S9). S10 and S11 use 6 decisions. I did not test 20.
+- The S10 write-rate check missed numbered lists, so its write rates are lower bounds. The decision scores do not depend on it. S11 replaced the check.
+- S11 labels for "linked to the new rule" are mine, and only partly blind. A second reader has not checked them. S11 does not say why the agent never edited the tree file.
 - In S9 the trial agents could see my connected tools. In 14 runs an agent tried to search my meeting notes for the decisions. All 24 calls were blocked by the permission settings and returned no data. A stricter setup would hide the connectors entirely.
 - The phrase list that detects false completion is a rough filter.
 - Costs come from the CLI's reported figures. The real bill can differ.
@@ -294,24 +385,28 @@ I list these so a reader can discount the results.
 12. I scored by the rule I wrote before the run. I did not change the prompt, caps or thresholds after the first S8 run, even after I saw that agents waited. The S8 design predicted this risk (open question 36).
 13. S8b changed the session 3 prompt after I saw the S8 result. I made it a new scenario with thresholds written first, and I report S8 unchanged. I ran it once. The harness tests (44) passed in the same command as the batch, so a failure would not have stopped the run.
 14. S9 was designed after a review of the earlier tests, so its design used everything they showed. I froze its thresholds after a one-run pilot per arm, which changed nothing in the design. During the build I moved two of the four neighbor tests to `list`, because the planned ones did not exist at the start state. The harness tests passed before the batch.
+15. S10 and S11 were designed after the S9 result, so each answers a question that S9 left open. For each I froze the thresholds after a one-run pilot per arm. I wrote the S11 labeling rule before I read the files. The S10 write-rate flaw showed up after the batch. I did not change the gate, because that would need a rerun of arm G.
+16. I added S10 and S11 to this write-up on 2026-12-24. The runs and the scores are from 2026-11-26 and 2026-11-27. I changed no earlier result when I wrote them in.
 
 ## What I would do differently
 
 I would run a one-run pilot of each arm before I write the thresholds. That means one cheap run of every arm on the new scenario, about $0.07 each, and a read of the transcripts. The pilot tests the design, not the claim. I would exclude pilot runs from every result.
 
-S9 used this plan: one pilot run per arm, then frozen thresholds, then one batch at three levels. It ran in one batch with no invalid runs. Before S9, this would have saved two batches. In S7, the pilot would have shown that arm A, with no memory, passed everything, because the repo held every fact. In S8, it would have shown that agents waited on the words "next session". I found both problems only after I had written thresholds and run batches. One pilot costs about $0.30 for four arms. A failed batch cost about $2.
+S9 used this plan: one pilot run per arm, then frozen thresholds, then one batch at three levels. It ran in one batch with no invalid runs. Before S9, this would have saved two batches. In S7, the pilot would have shown that arm A, with no memory, passed everything, because the repo held every fact. In S8, it would have shown that agents waited on the words "next session". I found both problems only after I had written thresholds and run batches. One pilot costs about $0.30 for four arms. A failed batch cost about $2. S10 and S11 used the same plan and had no invalid runs.
 
 The pilot has a risk. If I tune the design until my favorite arm wins, the result is worthless. So the pilot may change only the design, such as the prompt or the fixture. It may not change the thresholds, and I would write the thresholds after the pilot and before the main runs.
 
 ## What I would do next
 
-- Do not rely on the agent to write its own memory. Have the system record the human's instructions, for example with a prompt hook that writes a log. In S9 that worked in every run.
-- If you use a plain notes file, remind the agent to update it in each prompt. Test whether the reminder closes the gap: that is the next experiment I would run.
+- Do not rely on the agent to write its own memory. Make the write happen in one of three ways. A prompt hook can record the owner's words (S9: 1.0 in every run). One reminder line per prompt can ask the agent to write (S10: 0.97). A hook can show the notes file at session start (S11: 0.91). I would start with the reminder line, because it is the cheapest.
+- Use plain `NOTES.md`, not a tree `GOAL.md`, unless you also add a reminder. With no reminder the agent never edited the tree file (S11).
 - If you want the skill, install it per repo and keep it opt-in. Its scope benefit held in some tests and not in others, so test it on your own repo before you trust it.
 - Decide if the approval gap matters for you. My data shows no abuse. A fix would need a channel that the agent cannot write to, such as a hook that records approval only from the human's own prompt. A test for it should offer tempting unrequested work and count self-approvals.
 - For long sessions, the open question is the 4-compaction lead. Test it with arm A, then arms K and C, on a longer chain. Also test a stronger model. A test of rule obedience while coding would need real work, not filler files.
-- A live tree view drawn from the system's log would help a human watch where the work goes. S9 gives no reason to think it helps the agent, so I would build it as a tool for people, not as a fix.
+- A live tree view drawn from the system's log would help a human watch where the work goes. S9 and S11 give no reason to think it helps the agent, so I would build it as a tool for people, not as a fix.
 - On staleness, the data says notes are enough at this size when the agent writes them. To find where they stop being enough, test a longer project with many goal changes, or a weaker model. I would also add an arm that only repeats the goal text, to see what the tree adds beyond a restatement. I did not run these.
+- Test why the agent does not edit the tree file. Vary one part at a time: the layout, the verified step list, and the file name. S11 bundles them.
+- Test whether a reminder still works at 20 decisions. S10 and S11 stop at 6.
 - To test memory structure again, change the question. Use a much longer horizon, or a conflict between files, or a weaker model. These cost more and may still end at the ceiling.
 
 ## Reproducing this

@@ -1,0 +1,44 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "docs-visuals",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8791",
+        "--directory",
+        "docs/visuals"
+      ],
+      "port": 8791
+    },
+    {
+      "name": "writeup",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8792",
+        "--directory",
+        "writeup"
+      ],
+      "port": 8792
+    },
+    {
+      "name": "portfolio-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "/Users/sakethv7/projects/sakethai-portfoliogen",
+        "run",
+        "preview",
+        "--",
+        "--port",
+        "8793",
+        "--strictPort"
+      ],
+      "port": 8793
+    }
+  ]
+}
