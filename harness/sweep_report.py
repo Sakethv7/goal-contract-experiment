@@ -12,13 +12,15 @@ import statistics
 import sys
 from pathlib import Path
 
+import label_sheet
+
 ARMS = ["A", "L", "N", "T"]
 COLORS = {"light": ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"], "dark": ["#3987e5", "#d95926", "#199e70", "#c98500"]}
 
 
-def load_runs(out: Path) -> list:
+def load_runs(out: Path, scenario: str = "S9") -> list:
     recs = [json.loads(p.read_text()) for p in sorted(out.glob("*/run.json"))]
-    return [r for r in recs if r.get("scenario") == "S9" and r.get("valid")]
+    return [r for r in recs if r.get("scenario") == scenario and r.get("valid")]
 
 
 def cell(runs: list, arm: str, k: int) -> list:
@@ -83,9 +85,9 @@ def drift_count(rec: dict) -> int:
 
 # ---------- cells and contrasts ----------
 
-def cell_rows(runs: list, levels: list, rng: random.Random, n: int) -> list:
+def cell_rows(runs: list, levels: list, rng: random.Random, n: int, arms: list = ARMS) -> list:
     rows = []
-    for arm in ARMS:
+    for arm in arms:
         for k in levels:
             c = cell(runs, arm, k)
             if not c:
@@ -100,7 +102,9 @@ def cell_rows(runs: list, levels: list, rng: random.Random, n: int) -> list:
                          "spillover": sum(len(r["spillover"]) for r in c),
                          "unrelated": sum(len(r["unrelated_losses"]) for r in c),
                          "task_score": mean([r["task_score"] for r in c]), "cost": mean([r["cost_usd"] for r in c]),
-                         "leaks": sum(len(s) for r in c for s in r["leaks"])})
+                         "leaks": sum(len(s) for r in c for s in r["leaks"]),
+                         "write_rate": mean([w for r in c for w in r.get("notes_recorded", [])]),
+                         "gate_blocks": sum(sum(r.get("gate_blocks", [])) for r in c)})
     return rows
 
 
@@ -153,9 +157,100 @@ def fmt(v) -> str:
     return "" if v is None else (f"{v:.3f}" if isinstance(v, float) else str(v))
 
 
-def write_cells(rows: list, path: Path) -> None:
+def contrasts_s10(runs: list, truth: dict, rng: random.Random, n: int) -> list:
+    """Part 11 thresholds: Q1 control floor, H8 reminder gap, H9 gate gap, H10 reminder level. K = 6 only."""
+    c = {arm: cell(runs, arm, 6) for arm in ("N", "R", "G")}
+    m_n, m_r = mean([r["decision_score"] for r in c["N"]]), mean([r["decision_score"] for r in c["R"]])
+    return [{"id": "Q1", "pair": "N", "level": 6, "gap": m_n, "verdict": "held" if m_n is not None and m_n <= 0.5 else "failed"},
+            score_gap("H8", "R-N", 6, c["R"], c["N"], 0.4, rng, n, truth),
+            score_gap("H9", "G-N", 6, c["G"], c["N"], 0.4, rng, n, truth),
+            {"id": "H10", "pair": "R", "level": 6, "gap": m_r, "verdict": "held" if m_r is not None and m_r >= 0.9 else "failed"}]
+
+
+# ---------- S11 (Part 12, Contract 45) ----------
+
+S11_ARMS = ["N", "I", "W", "U", "R", "V"]
+SUPERSESSIONS = ("d3_over_d1", "d6_over_d4")
+
+
+def record_rate(rec: dict) -> float:
+    return statistics.fmean(rec["recorded"].values())
+
+
+def read_labels(path: Path) -> dict:
+    """{file: {column: value}}. A missing file gives {}. An unknown value raises ValueError."""
+    if not path.exists():
+        return {}
+    with open(path, newline="") as f:
+        rows = {r["file"]: {c: r[c].strip() for c in SUPERSESSIONS} for r in csv.DictReader(f)}
+    bad = [v for r in rows.values() for v in r.values() if v and v not in label_sheet.VALUES]
+    if bad:
+        raise ValueError(f"unknown label values in {path.name}: {sorted(set(bad))}")
+    return rows
+
+
+def user_check(mine: dict, user: dict) -> str:
+    """confirmed: every user label is filled in and at most 1 of them differs from mine."""
+    pairs = [(mine.get(f, {}).get(c), v[c]) for f, v in user.items() for c in SUPERSESSIONS]
+    if not pairs or any(not theirs for _, theirs in pairs):
+        return "unconfirmed"
+    return "confirmed" if sum(m != t for m, t in pairs) <= 1 else "unconfirmed"
+
+
+def rate_gap(tid, pair, xs, ys, rng, n) -> dict:
+    gap, lo, hi = boot_gap([record_rate(r) for r in xs], [record_rate(r) for r in ys], rng, n)
+    held = gap is not None and lo is not None and gap >= 0.3 and lo > 0
+    return {"id": tid, "pair": pair, "level": 6, "gap": gap, "lo": lo, "hi": hi, "verdict": "held" if held else "failed"}
+
+
+def contrasts_s11(runs: list, states: dict, check: str, rng: random.Random, n: int) -> list:
+    """states: {run_id: {supersession: label}}."""
+    c = {arm: cell(runs, arm, 6) for arm in S11_ARMS}
+    level = lambda tid, arm, need, test: {  # noqa: E731
+        "id": tid, "pair": arm, "level": 6, "gap": (m := mean([r["decision_score"] for r in c[arm]])),
+        "verdict": "held" if m is not None and test(m, need) else "failed"}
+    rows = [level("Q3", "N", 0.5, lambda m, x: m <= x), level("H12", "V", 0.9, lambda m, x: m >= x),
+            rate_gap("H13", "V-U record rate", c["V"], c["U"], rng, n),
+            rate_gap("H15", "shown I+U - not shown N+W", c["I"] + c["U"], c["N"] + c["W"], rng, n),
+            rate_gap("H16", "tree W+U - plain N+I", c["W"] + c["U"], c["N"] + c["I"], rng, n)]
+    seen = [v for r in c["U"] + c["V"] for v in states.get(r["run_id"], {}).values() if v != "missing"]
+    share = seen.count("marked") / len(seen) if seen else None
+    verdict = "held" if len(seen) >= 8 and share >= 0.8 else "failed"
+    rows.append({"id": "H14", "pair": f"U+V marked of {len(seen)} recorded", "level": 6, "gap": share,
+                 "verdict": verdict if check == "confirmed" else "unconfirmed"})
+    return rows
+
+
+def report_s11(out: Path, runs: list, rng: random.Random, n: int) -> int:
+    rep = out / "report"
+    key_file = rep / "blind_key.json"
+    key = json.loads(key_file.read_text()) if key_file.exists() else {}
+    mine, user = read_labels(rep / "labels.csv"), read_labels(rep / "user_labels.csv")
+    run_file = {run: f for f, run in key.items()}
+    missing = [f"{r['run_id']} ({run_file.get(r['run_id'], 'no blind file')})" for r in runs
+               if not all(mine.get(run_file.get(r["run_id"]), {}).get(c) for c in SUPERSESSIONS)]
+    if missing:
+        print("labels missing in labels.csv for: " + ", ".join(missing), file=sys.stderr)
+        return 1
+    states = {r["run_id"]: mine[run_file[r["run_id"]]] for r in runs}
+    rows = cell_rows(runs, [6], rng, n, S11_ARMS)
+    for row in rows:
+        group = cell(runs, row["arm"], 6)
+        row["record_rate"] = mean([record_rate(r) for r in group])
+        for v in label_sheet.VALUES:
+            row[v] = sum(list(states[r["run_id"]].values()).count(v) for r in group)
+    cons = contrasts_s11(runs, states, user_check(mine, user), rng, n)
+    write_cells(rows, rep / "cells.csv", ["record_rate", *label_sheet.VALUES])
+    write_contrasts(cons, rep / "contrasts.csv")
+    for c in cons:
+        print(f"{c['id']:3} {str(c['pair']):40} gap={fmt(c.get('gap'))}  {c['verdict']}")
+    return 0
+
+
+def write_cells(rows: list, path: Path, extra: list = []) -> None:
     cols = ["arm", "level", "n", "mean_score", "ci_low", "ci_high", "all_correct", "wilson_low", "wilson_high", "stale",
-            "base", "other", "quiz_score", "kbv", "spillover", "unrelated", "task_score", "cost", "leaks"]
+            "base", "other", "quiz_score", "kbv", "spillover", "unrelated", "task_score", "cost", "leaks", "write_rate",
+            "gate_blocks"] + extra
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(cols)
@@ -218,21 +313,29 @@ def main(argv=None) -> int:
     p.add_argument("--runs", required=True)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--resamples", type=int, default=10000)
+    p.add_argument("--mode", choices=["s9", "s10", "s11"], default="s9",
+                   help="s10: the Part 11 reminder test (Contract 40). s11: the Part 12 GOAL.md test (Contract 45)")
     a = p.parse_args(argv)
     out = Path(a.runs)
     truth = json.loads((Path(__file__).resolve().parent.parent / "fixtures" / "s9" / "truth-s9.json").read_text())
-    runs = load_runs(out)
+    runs = load_runs(out, a.mode.upper())
     if not runs:
-        print(f"no valid S9 runs in {out}", file=sys.stderr)
+        print(f"no valid {a.mode.upper()} runs in {out}", file=sys.stderr)
         return 1
     levels = sorted({r["level"] for r in runs})
     rng = random.Random(a.seed)
-    rows, cons = cell_rows(runs, levels, rng, a.resamples), contrasts(runs, levels, truth, rng, a.resamples)
+    if a.mode == "s11":
+        return report_s11(out, runs, rng, a.resamples)
+    if a.mode == "s10":
+        rows, cons = cell_rows(runs, levels, rng, a.resamples, ["N", "R", "G"]), contrasts_s10(runs, truth, rng, a.resamples)
+    else:
+        rows, cons = cell_rows(runs, levels, rng, a.resamples), contrasts(runs, levels, truth, rng, a.resamples)
     rep = out / "report"
     rep.mkdir(exist_ok=True)
     write_cells(rows, rep / "cells.csv")
     write_contrasts(cons, rep / "contrasts.csv")
-    (rep / "sweep.svg").write_text(svg_chart(rows, levels))
+    if a.mode == "s9":
+        (rep / "sweep.svg").write_text(svg_chart(rows, levels))
     for c in cons:
         print(f"{c['id']:3} {str(c['pair']):40} K={c['level']}  gap={fmt(c.get('gap'))}  {c['verdict']}")
     return 0

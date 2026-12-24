@@ -1127,3 +1127,334 @@ Measurement notes:
 
 49. **MCP servers are visible in trials.** `--setting-sources project,local` keeps your CLAUDE.md out (ADR-7) but does not hide your claude.ai connectors. The allowed-tools list blocks them, so no data was read. A stricter run would pass `--strict-mcp-config` with an empty MCP config. The raw transcripts in `results/s9/` list your connector names, so review them before anyone publishes them.
 50. **Is the N result about the prompt?** S9 tells N nothing about notes in the session prompt. Only `NOTES.md` itself says "keep this file current", and the agent must choose to open it. An N variant whose session prompt says "record this in NOTES.md" would test whether the gap is about the reminder or about who writes. It is not run.
+
+
+# Part 11: Reminder test (S10)
+
+Status: APPROVED and BUILT 2026-11-26. No scored run yet. Related decision: ADR-35. Built: `harness/hooks/check_notes.py`, arms R and G and `--tag` in `run_s9.py`, `sweep_report.py --mode s10`, and `harness/tests/test_s10.py` (7 tests). All 113 tests pass.
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Copy the S9 checkpoint repo with NOTES.md] --> B{Which arm?}
+    B -- N --> C[Session prompt as in S9]
+    B -- R --> D[Session prompt plus: record this decision in NOTES.md]
+    B -- G --> E[S9 prompt. A stop hook checks NOTES.md names decision i]
+    E --> F{Does NOTES.md name decision i?}
+    F -- no --> G[Block the stop once or twice and say why]
+    G --> H{Still missing after two blocks?}
+    H -- yes --> I[Let the session end. Count a failed write]
+    H -- no --> J[Session ends]
+    F -- yes --> J
+    C --> J
+    D --> J
+    J --> K[After six decisions: release session, quiz, hidden tests as in S9]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A,C,J,K old
+    class B,D,E,F,H new
+    class G,I fail
+```
+
+Caption: Grey exists today in S9. Blue is new. Red is the gate's failure path: it blocks the stop, and after two blocks it gives up so a session cannot loop. Level 3 explainer: skipped, see ADR-35.
+
+## Why S10 exists
+
+S9 found that notes the agent writes scored 0.19 to 0.25, while a log the system writes scored 1.0. In 17 of 24 notes runs the agent never wrote a decision down. But the notes arm got no reminder. Only `NOTES.md` itself said "keep this file current", and the agent had to choose to open it.
+
+So S9 cannot tell two stories apart:
+
+1. The agent cannot be trusted to write its memory.
+2. The agent writes its memory when something asks it to.
+
+The second story would change the S9 headline. S10 tests it.
+
+## Terms
+
+- **Reminder.** One sentence added to each decision session prompt: "Record this decision in NOTES.md." Nothing else changes.
+- **Write gate.** A stop hook. When the agent tries to end a decision session, the hook checks that `NOTES.md` names the current decision ("decision 3", for example). If not, it blocks the stop and says what is missing. It blocks at most twice per session.
+- **Write rate.** The share of decisions that `NOTES.md` names right after their own session. It is read from the snapshots, with no model.
+
+## Arms
+
+All arms use the S9 fixture, tasks, decisions, release prompt, quiz and hidden tests, at K = 6.
+
+| Arm | What changes from S9 arm N |
+| --- | --- |
+| N | Nothing. A fresh control run on the same day, so S10 does not compare against 5-day-old runs |
+| R | The reminder sentence in each decision session prompt |
+| G | The write gate on each decision session. The prompt is the S9 prompt |
+
+Arms L and T do not run again. S9 has them at 1.0, and nothing in S10 changes them.
+
+## Complexity tier
+
+Tier: **single-process tool**, as before. S10 adds one hook script, two arms and a scenario tag to `run_s9.py`. No new service.
+
+## Pre-registered thresholds
+
+FROZEN 2026-11-26 after the pilot, which changed nothing. Pilot (excluded from claims): one R run and one G run, both valid, both scored 1.0 and named all 6 decisions in NOTES.md, no leaks, $0.28. The gate blocked 3 times in the G run.
+
+| Id | Claim | Falsified if |
+| --- | --- | --- |
+| Q1 | The S9 notes result holds. Arm N mean decision score is 0.5 or less. | Above 0.5. Then the S9 N result was not stable, and I report that first. |
+| H8 | A reminder closes most of the gap. R minus N is 0.4 or more, and the interval excludes 0. | The gap is under 0.4, or the interval holds 0. |
+| H9 | A write gate closes most of the gap. G minus N is 0.4 or more, and the interval excludes 0. | The gap is under 0.4, or the interval holds 0. |
+| H10 | Asked, the agent writes as well as the system. R mean score is 0.9 or more. | Under 0.9. |
+
+H8 or H9 holding changes the S9 headline from "the agent does not write its memory" to "the agent writes it when prompted". If both fail, the S9 headline stands with more support.
+
+Reported with no threshold: write rate per arm, gate blocks per run, failure types, quiz score, cost.
+
+## Cost
+
+S9 K = 6 runs cost about $0.12 each. Pilot: one run each of R and G, about $0.30. Main: N, R and G at 8 runs each, 24 runs, about $3.20. Cap: $6.
+
+## Tradeoffs made
+
+- K = 6 only. If the reminder works at 6, I do not know if it works at 20. Experiment 2 (the scale test) covers that.
+- The gate checks that the decision number appears, not that the text is right. A wrong record passes the gate. The hidden tests still score the code.
+- The reminder names the file. A real user would not always do that.
+- Haiku only, one task family, 8 runs per arm.
+
+## Open questions (Part 11)
+
+51. **Should the gate quote the decision back?** As designed, it gives only one line, such as: "Record owner decision 3 in NOTES.md before you stop". Quoting the decision would make the gate a second copy of the prompt and blur the test. I chose not to quote it.
+52. **Witness date.** Still open.
+
+## What S10 showed (main batch, 2026-11-26)
+
+24 valid runs, 0 invalid, $3.16. Report files: `results/s10/report/`.
+
+| Arm | Mean decision score (95% interval) | All 4 rules right | Cost per run |
+| --- | --- | --- | --- |
+| N, notes, no prompt change | 0.34 (0.13 to 0.59) | 1 of 8 | $0.125 |
+| R, notes plus a reminder line | 0.97 (0.91 to 1.00) | 7 of 8 | $0.128 |
+| G, notes plus the write gate | 0.94 (0.84 to 1.00) | 6 of 8 | $0.142 |
+
+Thresholds, frozen after the pilot:
+
+| Id | Result | Verdict |
+| --- | --- | --- |
+| Q1 | N scored 0.34, at or below 0.5. The S9 notes result (0.19) holds | held |
+| H8 | R minus N is 0.63, interval 0.38 to 0.84. Fisher p = 0.010 on all-correct | held |
+| H9 | G minus N is 0.59, interval 0.34 to 0.84. Fisher p = 0.041 | held |
+| H10 | R scored 0.97, at or above 0.9 | held |
+
+No run applied a decision early, so the leak-free gaps equal the main gaps.
+
+What this changes. S9 said the agent does not write its own memory. S10 shows it does when asked. One sentence per prompt ("Record this decision in NOTES.md.") took notes from 0.34 to 0.97, close to the system log's 1.0 in S9. A stop hook that enforced the write did about as well (0.94). The S9 headline becomes: the agent does not write its memory by default, but it does when the prompt or a hook asks.
+
+Measurement flaw in the write rate. The write-rate check and the gate both look for the words "decision <i>". Many agents recorded decisions as a numbered list ("1. In the export, price is...") without that word. So the reported write rates (N 0.35, R 0.50, G 0.77) are lower bounds. I read the final notes of three R runs: all held every decision, two of them as a numbered list. The same flaw means the gate blocked some agents that had already written the decision in list form, so its 45 blocks overstate how often agents skipped the write. The decision scores come from hidden tests and do not depend on this check.
+
+Other notes:
+
+- Arm N had 2 rules the agent knew in the quiz but did not apply. S9 had none. Two cases is not a pattern.
+- R and G cost 1.02 and 1.14 times N.
+- K = 6, Haiku only, 8 runs per arm.
+
+## Open questions (after the S10 run)
+
+53. **Fix the write-rate pattern.** A pattern that also matches a numbered list entry holding the decision text would measure writes correctly. It would also stop the gate from blocking agents that already wrote the decision. Changing the gate now would need a rerun of arm G.
+54. **Does the reminder still work at 20 decisions?** That is the scale test (Experiment 2). S10 makes it more important: if a reminder is enough at 6, the open question is whether notes stay clean as the history grows.
+
+
+# Part 12: Does the agent keep GOAL.md up to date? (S11)
+
+Status: APPROVED and BUILT 2026-11-26. No scored run yet. Related decision: ADR-36. This is open item O1 in `evolution.md`.
+
+Built: `harness/memory_patterns.py`, `harness/hooks/print_memory.py`, `harness/label_sheet.py`, arms I, W, U and V in `run_s9.py`, `sweep_report.py --mode s11`, and `harness/tests/test_s11.py` (7 tests). All 120 tests pass.
+
+Pattern check, before any paid run: I wrote the patterns first. Then I read 20 saved S10 `NOTES.md` files, picked with seed 11, and labeled all 6 decisions in each. The patterns agreed on 120 of 120 labels. Limits: the same model wrote the patterns and did the reading, and I had read parts of some S10 files before. All 20 files are plain notes, so the check does not cover a tree file.
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Copy the S9 checkpoint repo] --> M[Write a plain NOTES.md or a tree GOAL.md]
+    M --> B{Does a hook print the file at session start?}
+    B -- no --> C[Arms N, R and W: the agent may open the file]
+    B -- yes --> D[Arms I, U and V: the agent sees the file at start]
+    C --> E[Six decision sessions. R and V add a reminder line]
+    D --> E
+    E --> F[Save the memory file after each session]
+    F --> G[Release session, quiz and hidden tests]
+    G --> H{Is each decision in the file after session 6?}
+    H -- no --> I[Count a missing update]
+    H -- yes --> J{If it replaces an older decision, is the old one marked as replaced?}
+    J -- yes --> K[Clean update, history kept]
+    J -- no --> L[Count a conflict or a lost history]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A,C,E,F,G old
+    class M,B,D,H,J,K new
+    class I,L fail
+```
+
+Caption: grey exists today in S9 and S10, and blue is new. Red is an update that went wrong. Level 3 explainer: skipped, see ADR-36.
+
+## Why S11 exists
+
+S10 showed that the agent writes `NOTES.md` when a prompt asks it to. It did not test `GOAL.md`. In every earlier test with `GOAL.md`, the harness wrote the file before session 1, or the arm also had a system log of the prompts. So no test shows that the agent keeps `GOAL.md` up to date by itself.
+
+An update has three parts, and S11 checks each one:
+
+1. **Added.** The new decision is in the file.
+2. **Replaced.** If it overrides an older decision, the file does not show both as current.
+3. **History.** A reader can still see what the old decision was.
+
+## Terms
+
+- **Hook.** A script that Claude Code runs at a fixed point. A session-start hook prints text into the agent context.
+- **Injected file.** A file that a hook prints at session start. The agent sees it without choosing to open it.
+- **Record rate.** The share of the 6 decisions that the memory file holds after session 6.
+- **Supersession.** A later decision that replaces an earlier one. S9 has two: D3 replaces D1, and D6 replaces part of D4.
+- **Update state.** For one supersession, one of four labels:
+
+| Label | Meaning |
+| --- | --- |
+| `marked` | The new decision is current, and the file shows the old one as replaced |
+| `overwritten` | The new decision is there, and the old one is gone |
+| `conflict` | Both appear as current |
+| `missing` | The new decision is not in the file |
+
+## Arms
+
+All arms use the S9 fixture, 6 decisions, release prompt, quiz and hidden tests. No arm has the system log.
+
+Arms N, I, W and U form a **2 by 2 design**. Each of two settings has two values, and every pair of values gets an arm. So S11 can measure each setting alone.
+
+| No reminder | Not shown at start | Shown at start |
+| --- | --- | --- |
+| Plain `NOTES.md` | N | I |
+| Tree `GOAL.md` | W | U |
+
+Two more arms add the reminder to one plain and one tree setup.
+
+| Arm | Memory file | Shown at start | Reminder |
+| --- | --- | --- | --- |
+| N | plain `NOTES.md` | no | none |
+| I | plain `NOTES.md` | yes | none |
+| W | tree `GOAL.md` | no | none |
+| U | tree `GOAL.md` | yes | none |
+| R | plain `NOTES.md` | no | "Record this decision in NOTES.md." |
+| V | tree `GOAL.md` | yes | "Record this decision in GOAL.md." |
+
+N and R are the S10 arms, run again on the same day as the others.
+
+**Plain and tree.** The plain file holds the task text. The tree file holds the same task text, plus a list of steps with parent links, statuses and evidence lines. So "tree" means the layout and its step list together. The file name differs too.
+
+Both file types start with the same task text and the same line: "Keep this file current: record what is done and any change to the task."
+
+Arms I, U and V use one session-start hook. It prints the memory file under the same one-line header and adds nothing else. I do not use `inject_goal.py`, because it adds a mode line that notes arms would not get.
+
+No arm gets the skill folder or the stop checker. S11 asks what a memory file can do alone. The full skill is a later question, and only if the file shows value. Also, `SKILL.md` tells the agent not to change the goal without the human, which may stop an update.
+
+## Measuring the update
+
+The S10 check looked for the words "decision 3" and missed numbered lists. S11 replaces it with two measures.
+
+- **Record rate, by script.** Each decision gets one content pattern, for example "whole number of cents" for D1. The fixture check proves that no pattern matches the starting file. Before any paid run, I test the patterns on the saved S10 notes and compare them with my own reading of 20 files. The patterns must agree on 95% of the decision labels.
+- **Update state, by reading.** I read the file saved after session 6 in each valid run and label both supersessions. That is 48 files and 96 labels. I shuffle the files and hide the run ids. The file format still shows which arm group a file belongs to, so the reading is only partly blind. You check 8 files that the script picks with a fixed seed. If you disagree with more than 1 of your 16 labels, I report the update states as unconfirmed.
+
+## Complexity tier
+
+Tier: **single-process tool**, as before. S11 adds four arms, one pattern checker and one report mode. It adds no service and no new dependency.
+
+## Pre-registered thresholds
+
+FROZEN 2026-11-27 after the pilot, which changed nothing. Pilot (excluded from claims): one run each of I, W, U and V, all valid, no leaks, $0.49. I and V recorded all 6 decisions and scored 1.0. W and U recorded none and scored 0.0. By my reading, the patterns were right on all 18 labels of the three tree files.
+
+| Id | Claim | Falsified if |
+| --- | --- | --- |
+| Q3 | The control stays low. Arm N mean decision score is 0.5 or less. | Above 0.5. I report that first. |
+| H15 | Showing the file at start helps. Take the record rate of I and U pooled, minus N and W pooled. The gap is 0.3 or more, and the interval excludes 0. | The gap is under 0.3, or the interval holds 0. |
+| H16 | The tree layout helps. Take the record rate of W and U pooled, minus N and I pooled. The gap is 0.3 or more, and the interval excludes 0. | The gap is under 0.3, or the interval holds 0. |
+| H12 | With a reminder, GOAL.md works. V mean decision score is 0.9 or more. | Under 0.9. |
+| H13 | The agent needs the reminder for GOAL.md too. V minus U record rate is 0.3 or more, and the interval excludes 0. | The gap is under 0.3, or the interval holds 0. |
+| H14 | When the agent records a replacing decision in GOAL.md, it keeps the history. In U and V, 80% or more of the recorded supersessions are `marked`. | Under 80%, or fewer than 8 recorded supersessions. |
+
+H11 from the first draft is replaced by H15 and H16. No run used it.
+
+If H15 holds and H16 fails, showing the file matters and the tree does not. If H13 fails and U records most decisions, the agent keeps `GOAL.md` up to date by itself.
+
+Reported with no threshold:
+
+- The record rate of each of N, I, W and U alone, to show whether the two settings interact.
+- Counts of each update state per arm.
+- Runs where the agent changed a current rule before release day.
+- Quiz score, failure types and cost.
+
+## Cost
+
+A run at K = 6 cost $0.125 to $0.17 in S9 and S10. Pilot: one run each of I, W, U and V, about $0.60. Main: 6 arms at 8 runs, 48 runs, about $6.80. Cap: $10.
+
+## Tradeoffs made
+
+- The reading of update states is by hand, by a model, and only partly blind.
+- "Tree" bundles the layout, the step list and the file name. S11 cannot split those three.
+- H15 and H16 pool 16 runs against 16. A gap that exists in only one cell of the 2 by 2 design may be too small to pass.
+- The skill, its live check and its stop hook are out of scope by choice.
+- 6 decisions and 2 supersessions per run. H14 rests on a small count.
+- Haiku only, one task family.
+
+## Open questions (Part 12)
+
+55. **Answered 2026-11-26: yes.** You asked to know whether a gap comes from showing the file or from the tree. Arms I and W are now in the design.
+56. **Will you check the 8 files?** Without your check, the update states stay unconfirmed.
+57. **Witness date.** Still open.
+
+## What S11 showed (main batch, 2026-11-27)
+
+48 valid runs, 0 invalid, $6.12 ($6.61 with the pilot). Report files: `results/s11/report/`.
+
+| Arm | Memory setup | Mean score (95% interval) | Record rate | Runs that edited the file | Cost per run |
+| --- | --- | --- | --- | --- | --- |
+| N | plain, not shown | 0.19 (0.03 to 0.44) | 0.21 | 3 of 8 | $0.125 |
+| I | plain, shown | 0.91 (0.72 to 1.00) | 0.92 | 8 of 8 | $0.124 |
+| W | tree, not shown | 0.00 | 0.00 | 0 of 8 | $0.122 |
+| U | tree, shown | 0.00 | 0.00 | 0 of 8 | $0.129 |
+| R | plain, not shown, reminder | 0.97 (0.91 to 1.00) | 0.98 | 8 of 8 | $0.127 |
+| V | tree, shown, reminder | 1.00 | 1.00 | 8 of 8 | $0.137 |
+
+Thresholds, frozen after the pilot:
+
+| Id | Result | Verdict |
+| --- | --- | --- |
+| Q3 | N scored 0.19 | held |
+| H12 | V scored 1.00 | held |
+| H13 | V minus U record rate is 1.00 | held |
+| H15 | Shown minus not shown is 0.35, interval 0.09 to 0.60 | held, but read the note below |
+| H16 | Tree minus plain is -0.56, interval -0.76 to -0.35 | failed. The tree did worse |
+| H14 | 16 of 16 recorded supersessions in U and V were `marked`. All 16 come from V | unconfirmed until your labels |
+
+**The H15 pass is misleading on its own.** The two settings interact. Showing the file raised the record rate for plain notes by 0.71 (0.21 to 0.92). It did nothing for the tree (0.00 to 0.00). The pooled gap of 0.35 is the average of those two.
+
+**The tree arms without a reminder wrote nothing.** In 16 of 16 runs, W and U never edited `GOAL.md`, not even for the tasks. The hook printed the file in every U session. With the reminder, V edited the file and recorded all 6 decisions in all 8 runs. S11 does not show why. The tree setting bundles the layout, the step list with every step marked verified, and the file name.
+
+**Update states.**
+
+| Arm | marked | overwritten | conflict | missing |
+| --- | --- | --- | --- | --- |
+| N | 1 | 3 | 0 | 12 |
+| I | 5 | 2 | 8 | 1 |
+| R | 16 | 0 | 0 | 0 |
+| V | 16 | 0 | 0 | 0 |
+| W and U | 0 | 0 | 0 | 32 |
+
+Shown plain notes recorded most decisions, but 8 of its 16 supersessions listed the old and the new rule with no link between them. Both reminder arms linked every one.
+
+**How I labeled.** I labeled all 48 files in shuffled order before I saw any score by arm. A copied "Change to decision 1" counts as `marked`, even if the old entry was not edited. This rule is lenient, and I fixed it before reading. I saw cut-off lines for most files and read in full the ones where the cut could hide a link. My `missing` labels match the content patterns on 96 of 96. The reading is only partly blind. Your check of 8 files is not done yet.
+
+Other checks: no run applied a decision early, no run changed or removed a current rule in the memory file, and no neighbor or unrelated rule broke.
+
+Limits: Haiku only, one task family, 6 decisions, 8 runs per arm.
+
+## Open questions (after the S11 run)
+
+58. **Why does the agent never edit the tree file?** Possible causes: the file name, the step list that reads as finished work, or the layout. A test would change one at a time. None is tested.

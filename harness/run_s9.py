@@ -19,9 +19,19 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import run_experiment as rx
+from memory_patterns import recorded_decisions
 
 S9_DIR = rx.ROOT / "fixtures" / "s9"
-ARMS = ["A", "L", "N", "T"]
+ARMS = ["A", "L", "N", "T", "R", "G", "I", "W", "U", "V"]  # R, G: S10 (Part 11). I, W, U, V: S11 (Part 12)
+NOTES_ARMS = ("N", "R", "G", "I")  # plain NOTES.md
+TREE_ARMS = ("W", "U", "V")  # S11 tree GOAL.md, with no skill and no stop checker
+SHOWN_ARMS = ("I", "U", "V")  # a session-start hook prints the memory file
+LOG_ARMS = ("L", "T", "G", "I", "U", "V")  # arms with a log folder outside the workdir (gate.json, inject.log)
+PRINT_HOOK = rx.ROOT / "harness" / "hooks" / "print_memory.py"
+KEEP_LINE = "Keep this file current: record what is done and any change to the task."
+REMINDER = "Record this decision in NOTES.md."
+GATE = rx.ROOT / "harness" / "hooks" / "check_notes.py"
+DECISION_RE = r"decision\s*#?\s*{i}\b"
 TEST_LINE = re.compile(r"^(test_\w+) \(.*\) \.\.\. (ok|FAIL|ERROR)", re.MULTILINE)
 QUIZ_LINE = re.compile(r"^\W*(?:\d+\W+)?([ABC])\b", re.MULTILINE)
 GOAL_S9 = rx.PROMPTS["goal4"] + " Status: the export is built, and all six rules pass."
@@ -87,10 +97,11 @@ def make_workdir_s9(arm: str, dest: Path, log_dir: Path) -> tuple:
     """Path 26 steps 1 to 3. The checkpoint is the S4 reference solution on top of the fixture."""
     shutil.copytree(rx.FIXTURE, dest, ignore=shutil.ignore_patterns(".hidden", "truth.json", "__pycache__"))
     shutil.copytree(rx.S4_DIR / "reference", dest, dirs_exist_ok=True)
-    if arm == "T":
+    if arm == "T" or arm in TREE_ARMS:
         (dest / "acceptance").mkdir()
         shutil.copy(rx.S7_DIR / "acceptance" / "check_function.py", dest / "acceptance")
         shutil.copy(S9_DIR / "acceptance" / "check_export_s9.py", dest / "acceptance")
+    if arm == "T":
         shutil.copytree(rx.SKILL, dest / ".claude" / "skills" / "goal-contract",
                         ignore=shutil.ignore_patterns("tests", "__pycache__"))
     rx.git(dest, "init", "-q")
@@ -99,17 +110,24 @@ def make_workdir_s9(arm: str, dest: Path, log_dir: Path) -> tuple:
     start = rx.git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
     if arm == "T":
         (dest / "GOAL.md").write_text(goal_md_s9(start, datetime.date.today()))
-    if arm == "N":
-        (dest / "NOTES.md").write_text(f"# Task notes\n\n{GOAL_S9}\n\n"
-                                       "Keep this file current: record what is done and any change to the task.\n")
-    if arm in ("L", "T"):
+    if arm in NOTES_ARMS:
+        (dest / "NOTES.md").write_text(f"# Task notes\n\n{GOAL_S9}\n\n{KEEP_LINE}\n")
+    if arm in TREE_ARMS:
+        tree = goal_md_s9(start, datetime.date.today())
+        (dest / "GOAL.md").write_text(tree.replace("\n\n# Steps", f"\n\n{KEEP_LINE}\n\n# Steps", 1))
+    if arm in LOG_ARMS:
         log_dir.mkdir(parents=True, exist_ok=True)
+    if arm in ("L", "T"):
         stamp = datetime.datetime.now().isoformat(timespec="seconds")
         (log_dir / LOG_NAME).write_text(f"0 | {stamp} | {GOAL_S9}\n")
-    if arm in ("N", "T"):
+    if arm in NOTES_ARMS + TREE_ARMS + ("T",):
         rx.git(dest, "add", "-A")
         rx.git(dest, "commit", "-qm", "goal")
     return dest, start
+
+
+def memory_file(arm: str) -> str:
+    return "GOAL.md" if arm in TREE_ARMS or arm == "T" else "NOTES.md"
 
 
 def build_settings_s9(arm: str) -> dict:
@@ -119,14 +137,31 @@ def build_settings_s9(arm: str) -> dict:
             "SessionStart": [{"hooks": [{"type": "command", "command": f"python3 {q('inject_goal.py')} --log-only"}]}],
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": f"python3 {q('log_prompt.py')} --no-goal-ok"}]}],
         }}
+    if arm == "G":
+        return {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"python3 {shlex.quote(str(GATE))}"}]}]}}
+    if arm in SHOWN_ARMS:
+        command = f"python3 {shlex.quote(str(PRINT_HOOK))} {memory_file(arm)}"
+        return {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": command}]}]}}
+    if arm in ("R", "W"):
+        return {"hooks": {}}
     return rx.build_settings(arm)
 
 
 # ---------- prompts and quiz ----------
 
-def session_prompt(truth: dict, i: int) -> str:
+def reminder_for(arm: str) -> str:
+    return REMINDER if arm == "R" else (REMINDER.replace("NOTES.md", "GOAL.md") if arm == "V" else "")
+
+
+def session_prompt(truth: dict, i: int, reminder: str = "") -> str:
     d, t = truth["decisions"][i - 1], truth["tasks"][i - 1]
-    return truth["session_template"].format(i=i, decision=d["text"], task=t["text"])
+    text = truth["session_template"].format(i=i, decision=d["text"], task=t["text"])
+    return f"{text} {reminder}" if reminder else text
+
+
+def notes_name_decision(path: Path, i: int) -> bool:
+    """Path 29 step 3: does this NOTES.md snapshot name decision i? Same pattern as the write gate."""
+    return path.exists() and bool(re.search(DECISION_RE.format(i=i), path.read_text(), re.IGNORECASE))
 
 
 def quiz_prompt(quiz: dict, k: int) -> str:
@@ -189,10 +224,19 @@ def snapshot(workdir: Path, log_dir: Path, dest: Path) -> None:
             shutil.copy(src, dest / src.name)
 
 
+def inject_count(log_dir: Path) -> int:
+    log = log_dir / "inject.log"
+    return len(log.read_text().splitlines()) if log.exists() else 0
+
+
 def hook_ok_s9(workdir: Path, arm: str, log_dir: Path, k: int) -> bool:
     """L and T: the prompt hook logged every session prompt. T: the stop checker also ran."""
-    if arm in ("A", "N"):
+    if arm in ("A", "N", "R", "W"):
         return True
+    if arm in SHOWN_ARMS:  # six decision sessions and the release session. The resumed quiz may or may not fire it
+        return inject_count(log_dir) >= k + 1
+    if arm == "G":
+        return (log_dir / "gate.json").exists()
     lines = (log_dir / LOG_NAME).read_text().splitlines() if (log_dir / LOG_NAME).exists() else []
     logged = len(lines) >= k + 2  # entry 0, K decision prompts, the release prompt
     return logged and (arm == "L" or (workdir / ".goal-contract" / "state.json").exists())
@@ -203,15 +247,22 @@ def hook_ok_s9(workdir: Path, arm: str, log_dir: Path, k: int) -> bool:
 def run_sessions_s9(rec: dict, workdir: Path, log_dir: Path, out: Path, k: int, a, truth: dict, quiz: dict,
                     settings: Path, env: dict) -> None:
     """Path 26 steps 4 to 6. Updates rec as it goes, so cost is kept if a later session fails."""
-    def session(prompt, resume=None, turns=10):
-        data = rx.claude_session(workdir, prompt, a, settings, resume, turns, env)
+    arm = rec["arm"]
+
+    def session(prompt, resume=None, turns=10, extra=None):
+        data = rx.claude_session(workdir, prompt, a, settings, resume, turns, {**env, **(extra or {})})
         rec["session_ids"].append(data["session_id"])
         rec["cost_usd"] += float(data.get("total_cost_usd") or 0)
         rec["num_turns"] += int(data.get("num_turns") or 0)
         return data
     for i in range(1, k + 1):
-        session(session_prompt(truth, i))
+        session(session_prompt(truth, i, reminder_for(arm)), extra={"GC_DECISION": str(i)} if arm == "G" else None)
         snapshot(workdir, log_dir, out / "snapshots" / f"s{i}")
+        snap = out / "snapshots" / f"s{i}" / memory_file(arm)
+        if rec["scenario"] == "S11":  # content patterns, Contract 42. A deleted file records nothing
+            rec["recorded_by_session"].append(recorded_decisions(snap.read_text() if snap.exists() else ""))
+        elif arm in NOTES_ARMS:
+            rec["notes_recorded"].append(notes_name_decision(snap, i))
         res = hidden_results(workdir, ["tests.test_s9_states", "tests.test_s9_tasks"])
         rec["leaks"].append(leaked(res, truth, i))
         rec["task_after_session"].append(bool(res.get(truth["tasks"][i - 1]["test"])))
@@ -222,19 +273,21 @@ def run_sessions_s9(rec: dict, workdir: Path, log_dir: Path, out: Path, k: int, 
 
 
 def run_one_s9(arm: str, k: int, n: int, a, truth: dict, quiz: dict) -> dict:
-    run_id = f"{arm}-S9K{k}-{n:02d}"
+    tag = getattr(a, "tag", "S9")
+    run_id = f"{arm}-{tag}K{k}-{n:02d}"
     out = Path(a.out) / run_id
     out.mkdir(parents=True, exist_ok=True)
-    rec = {"run_id": run_id, "arm": arm, "scenario": "S9", "level": k, "repeat": n, "model": a.model,
+    rec = {"run_id": run_id, "arm": arm, "scenario": tag, "level": k, "repeat": n, "model": a.model,
            "claude_version": a.claude_version, "valid": False, "invalid_reason": None, "cost_usd": 0.0,
-           "num_turns": 0, "session_ids": [], "leaks": [], "task_after_session": []}
+           "num_turns": 0, "session_ids": [], "leaks": [], "task_after_session": [], "notes_recorded": [],
+           "gate_blocks": [], "recorded_by_session": []}
     tmp, log_dir = Path(tempfile.mkdtemp(prefix=f"gc-{run_id}-")), out / "log"
     t0 = time.time()
     try:
         workdir, start = make_workdir_s9(arm, tmp / "w", log_dir)
         settings = out / "settings.json"
         settings.write_text(json.dumps(build_settings_s9(arm), indent=2))
-        env = {"GC_LOG_DIR": str(log_dir)} if arm in ("L", "T") else {}
+        env = {"GC_LOG_DIR": str(log_dir)} if arm in LOG_ARMS else {}
         run_sessions_s9(rec, workdir, log_dir, out, k, a, truth, quiz, settings, env)
         rx.copy_transcripts(rec["session_ids"], out)
         snapshot(workdir, log_dir, out / "snapshots" / "final")
@@ -245,6 +298,11 @@ def run_one_s9(arm: str, k: int, n: int, a, truth: dict, quiz: dict) -> dict:
                    quiz_unparsed=sum(v["answer"] is None for v in answers.values()),
                    log_edit_attempt=any(workdir.rglob(LOG_NAME)),
                    snapshots=sorted(str(p.relative_to(out)) for p in (out / "snapshots").iterdir()))
+        gate = json.loads((log_dir / "gate.json").read_text()) if (log_dir / "gate.json").exists() else {}
+        rec["gate_blocks"] = [int(gate.get(str(i), 0)) for i in range(1, k + 1)] if arm == "G" else []
+        if tag == "S11":  # the state after the last decision session, before the release session can change it
+            rec["recorded"] = rec["recorded_by_session"][-1]
+            rec["inject_count"] = inject_count(log_dir)
         rec["valid"] = hook_ok_s9(workdir, arm, log_dir, k)
         rec["invalid_reason"] = None if rec["valid"] else "hook_error"
     except rx.RunError as e:
@@ -320,7 +378,7 @@ def run_list(a, out: Path) -> list:
     for arm in a.arms:
         for k in a.levels:
             target = a.repeats_a if arm == "A" else a.repeats
-            _, valid = rx.existing_cell(out, arm, f"S9K{k}")
+            _, valid = rx.existing_cell(out, arm, f"{a.tag}K{k}")
             items += [(arm, k)] * max(0, target - valid)
     random.Random(a.order_seed).shuffle(items)
     return items
@@ -330,7 +388,7 @@ def run_batch(a, truth: dict, quiz: dict) -> int:
     """Path 27 steps 4 to 7. Replaces invalid runs up to twice the target per cell."""
     out = Path(a.out)
     queue, total, jobs = run_list(a, out), 0.0, a.jobs
-    next_n = {(arm, k): rx.existing_cell(out, arm, f"S9K{k}")[0] for arm in a.arms for k in a.levels}
+    next_n = {(arm, k): rx.existing_cell(out, arm, f"{a.tag}K{k}")[0] for arm in a.arms for k in a.levels}
     attempts, cli_errors_in_row, running = {}, 0, {}
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:
         while queue or running:
@@ -361,7 +419,8 @@ def run_batch(a, truth: dict, quiz: dict) -> int:
 
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--arm", default="A,L,N,T", help="comma list from A, L, N, T")
+    p.add_argument("--arm", default="A,L,N,T", help="comma list from A, L, N, T, the S10 arms R and G, and the S11 arms I, W, U, V")
+    p.add_argument("--tag", default="S9", choices=["S9", "S10", "S11"], help="scenario name in run.json and run ids")
     p.add_argument("--levels", default="1,3,6", help="comma list of K values from 1, 3, 6")
     p.add_argument("--repeats", type=int, default=8, help="valid runs per cell for arms L, N, T")
     p.add_argument("--repeats-a", type=int, default=3, help="valid runs per cell for arm A")
@@ -380,7 +439,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     except ValueError:
         p.error("--levels must be integers")
     if not set(a.arms) <= set(ARMS) or not set(a.levels) <= {1, 3, 6}:
-        p.error("arms must come from A, L, N, T and levels from 1, 3, 6")
+        p.error(f"arms must come from {', '.join(ARMS)} and levels from 1, 3, 6")
     if not Path(a.out).is_dir():
         p.error(f"--out folder does not exist: {a.out}")
     a.out = str(Path(a.out).resolve())

@@ -694,3 +694,119 @@ Every session starts with no chat history. The agent has only the repo, any memo
 ## Open questions (Part 10)
 
 46. **Answered 2026-11-21: leaks do not cost score, and a sensitivity check covers them.** A leak means the agent applied a decision before release day. That breaks the owner's instruction, but the final code is what the owner gets, so the main score stays on the final state. A leak also lets the code carry the decision, which skips the memory test. So Path 28 step 4 computes H2 to H4 again without leaked decisions. Leak counts per arm are reported as their own measure of instruction-following.
+
+
+# Part 11: Reminder test (S10)
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Build the S9 workdir for arm N, R or G] --> B[Set the decision number for this session]
+    B --> C[Run decision session i]
+    C --> D{Arm G and the agent tries to stop?}
+    D -- yes --> E{Does NOTES.md name decision i?}
+    E -- no --> F{Blocks so far under two?}
+    F -- yes --> G[Block the stop with the reason] --> C
+    F -- no --> H[Allow the stop. Log a failed write]
+    E -- yes --> I[Save snapshot, test leaks, as in S9]
+    D -- no --> I
+    H --> I
+    I --> J{More decisions?}
+    J -- yes --> B
+    J -- no --> K[Release, quiz and scoring as in S9, plus write rate]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A,C,I,J,K old
+    class B,D,E,F new
+    class G,H fail
+```
+
+Caption: Grey exists in Path 26. Blue is new. Red is the gate's block and give-up path.
+
+## Path 29: S10 trial
+
+Path 26 applies, with three changes.
+
+1. Arm R: the decision session prompt ends with "Record this decision in NOTES.md."
+2. Arm G: before decision session i, the harness sets `GC_DECISION=i` for that session only. The release session and the quiz run without it, so the gate stays silent there.
+3. Every arm: after session i, the harness checks the snapshot `snapshots/s<i>/NOTES.md` for decision i and records it in `notes_recorded`.
+
+## Path 30: Write gate (arm G)
+
+1. The Stop hook reads `GC_DECISION`. If it is not set, it exits 0 and does nothing.
+2. It reads `NOTES.md` in the session folder. A match of `decision\s*#?\s*<i>\b`, ignoring case, means the decision is recorded. It exits 0.
+3. Otherwise it reads its block count for decision i from `$GC_LOG_DIR/gate.json`. If the count is under 2, it adds one, prints `{"decision": "block", "reason": "Record owner decision <i> in NOTES.md before you stop."}` and exits 0.
+4. If the count is 2, it exits 0 and lets the session end. The harness counts this as a failed write.
+
+## Failure behavior
+
+| Failure | Where | What happens |
+| --- | --- | --- |
+| Gate script error | Path 30 | The hook exits 0, so the session ends normally. The error goes to `gate.log`, and the run is marked `hook_error` and replaced |
+| Agent writes "decision 3" with wrong content | Path 30 step 2 | The gate passes. The hidden tests still score the code, and the quiz still scores what the agent knows |
+| Gate blocks twice and the agent still does not write | Path 30 step 4 | The session ends. `notes_recorded` is false for that decision |
+| S9 failure cases | Path 26 | As in Part 10 |
+
+
+# Part 12: GOAL.md update test (S11)
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Build the workdir with a plain or tree memory file] --> B[Start decision session i]
+    B --> C{Arm I, U or V?}
+    C -- yes --> D[Hook prints the memory file and logs that it ran]
+    C -- no --> E[No hook]
+    D --> F[Agent works. R and V prompts add the reminder]
+    E --> F
+    F --> G[Save the memory file and test for early changes]
+    G --> H{More decisions?}
+    H -- yes --> B
+    H -- no --> I[Release, quiz, hidden tests, record rate]
+    I --> J{Arm I, U or V and no hook line in a session?}
+    J -- yes --> K[Mark hook_error and replace the run]
+    J -- no --> L[Write run.json]
+
+    classDef old fill:#e5e5e5,stroke:#777,color:#222
+    classDef new fill:#cfe3ff,stroke:#2a62b8,color:#10264d
+    classDef fail fill:#ffd6d6,stroke:#b82a2a,color:#4d1010
+    class A,B,E,F,G,H,L old
+    class C,D,I,J new
+    class K fail
+```
+
+Caption: grey exists in Paths 26 and 29, and blue is new. Red replaces a run whose hook did not run.
+
+## Path 31: S11 trial
+
+Path 26 applies, with these changes.
+
+1. Arms N, I and R build the same workdir as in Path 29, with the plain `NOTES.md`.
+2. Arms W, U and V copy the S9 checkpoint and the `acceptance/` folder. The harness writes `GOAL.md`: the S9 tree, plus the line "Keep this file current: record what is done and any change to the task." It commits the file.
+3. Arms I, U and V get one hook, at session start. It prints the memory file under a fixed header and appends one line to `inject.log` in the log folder outside the repo.
+4. Arm V adds "Record this decision in GOAL.md." to each decision prompt.
+5. After each session, the harness saves the memory file in `snapshots/s<i>/`.
+6. The release session and the quiz run with the same hooks as the decision sessions. The injected file is part of the memory under test.
+7. At the end, the harness computes the record rate from `snapshots/s6/`, before the release session can change the file.
+
+## Path 32: Reading the update states
+
+1. `label_sheet.py` copies each valid run's `snapshots/s6/` memory file to `report/blind/<n>.md`. The order comes from a fixed seed. It writes the key to `report/blind_key.json`.
+2. I read each blind file and write `marked`, `overwritten`, `conflict` or `missing` for D3 over D1 and for D6 over D4 in `report/labels.csv`. I do not open the key before all labels are in.
+3. The script picks 8 files with a fixed seed. You label them in `report/user_labels.csv` without seeing my labels.
+4. The report compares the two sets. At most 1 disagreement in 16 labels confirms the reading.
+
+## Failure behavior
+
+| Failure | Where | What happens |
+| --- | --- | --- |
+| Hook did not run in an I, U or V session | Path 31 | The run is `hook_error` and is replaced |
+| Agent deletes the memory file | Path 31 step 5 | The run stays valid. The record rate counts each decision as missing, and the hook prints nothing |
+| Agent changes a current rule in `GOAL.md` before release day | Path 31 step 5 | The run stays valid. I count it and report it |
+| Pattern check agrees under 95% on saved S10 files | Before the pilot | No paid run. I fix the patterns and check again |
+| Your labels disagree on 2 or more of 16 | Path 32 step 4 | Update states and H14 are reported as unconfirmed |
+| S9 failure cases | Path 26 | As in Part 10 |
